@@ -199,7 +199,11 @@ public class MainActivity extends Activity {
     /** Called from the page as window.Native.*. Runs on a background thread. */
     private class Bridge {
         @JavascriptInterface public String loadCore() { return Store.read(MainActivity.this, Store.CORE); }
-        @JavascriptInterface public boolean saveCore(String json) { return Store.write(MainActivity.this, Store.CORE, json); }
+        @JavascriptInterface public boolean saveCore(String json) { 
+            boolean ok = Store.write(MainActivity.this, Store.CORE, json);
+            ScheduleWidget.refresh(MainActivity.this);
+            return ok;
+        }
         @JavascriptInterface public String loadEvents() { return Store.read(MainActivity.this, Store.EVENTS); }
         @JavascriptInterface public boolean saveEvents(String json) { return Store.write(MainActivity.this, Store.EVENTS, json); }
 
@@ -210,6 +214,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void clearAll() {
             Store.clearAll(MainActivity.this);
+            ScheduleWidget.refresh(MainActivity.this);
             Reminders.schedule(MainActivity.this);
         }
 
@@ -257,7 +262,11 @@ public class MainActivity extends Activity {
         }
 
         /** After the user confirmed: the staged photos from the ZIP take the place of the current ones. */
-        @JavascriptInterface public boolean commitRestore() { return Backup.commit(MainActivity.this); }
+        @JavascriptInterface public boolean commitRestore() { 
+            boolean ok = Backup.commit(MainActivity.this);
+            ScheduleWidget.refresh(MainActivity.this);
+            return ok;
+        }
         @JavascriptInterface public void discardRestore() { Backup.discard(MainActivity.this); }
     }
 }

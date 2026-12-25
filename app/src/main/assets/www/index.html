@@ -575,7 +575,7 @@ function bgFx(f,ctx0){const R=Math.random,type=f[0],W=96,H=88,dot=(c,x,y,col,s)=
 
 /* ---------- state ---------- */
 let S=emptyState();let mode='demo';let view='hero';let calMonth=null;let selDay=null;let lastRankShown=null;
-function emptyState(){return{profile:null,stats:{squat:[],push:[],plank:[],cal:[]},quests:[],dream:null,pastDreams:[],fin:null,settings:null,notes:[],habits:[],money:null,rev:0,events:[]};}
+function emptyState(){return{profile:null,stats:{squat:[],push:[],plank:[],cal:[]},quests:[],dream:null,pastDreams:[],fin:null,settings:null,notes:[],habits:[],schedule:[],quits:[],money:null,rev:0,events:[]};}
 function demoState(){
   const t=today(),d=n=>iso(addDays(t,n));
   const marks=(days,from,skip)=>{const m={};for(let i=from;i<=0;i++){const ds=d(i);if(days.includes(((parse(ds).getDay()+6)%7)+1)&&!skip.includes(i))m[ds]=1;}return m;};
@@ -614,9 +614,9 @@ function demoState(){
       {id:'e19',date:d(-2),kind:'manual',text:'Приготовил плов по бабушкиному рецепту',tags:['дом'],sphere:'fun',first:true,c:17}]};}
 function applyCore(o){const e=emptyState();S.profile=o.profile||null;S.stats=Object.assign(e.stats,o.stats||{});S.quests=o.quests||[];
   S.dream=o.dream||null;if(S.dream&&!Array.isArray(S.dream.steps))S.dream.steps=[];S.pastDreams=o.pastDreams||[];S.fin=o.fin||null;S.settings=o.settings||null;S.rev=o.rev||0;
-  S.notes=o.notes||[];S.habits=o.habits||[];S.money=o.money||null;}
+  S.notes=o.notes||[];S.habits=o.habits||[];S.schedule=o.schedule||[];S.quits=o.quits||[];S.money=o.money||null;}
 function applyAll(o){S=emptyState();applyCore(o);S.events=o.events||[];}
-const core=()=>({profile:S.profile,stats:S.stats,quests:S.quests,dream:S.dream,pastDreams:S.pastDreams,fin:S.fin,settings:S.settings,notes:S.notes,habits:S.habits,rev:S.rev,...(S.money?{money:S.money}:{})});
+const core=()=>({profile:S.profile,stats:S.stats,quests:S.quests,dream:S.dream,pastDreams:S.pastDreams,fin:S.fin,settings:S.settings,notes:S.notes,habits:S.habits,schedule:S.schedule,quits:S.quits,rev:S.rev,...(S.money?{money:S.money}:{})});
 
 /* ---------- derived ---------- */
 function heroInfo(){
@@ -643,7 +643,7 @@ function xpMap(){
   return out;}
 /* Year XP never drops below zero: a failure early in the year is not carried as a debt. */
 function xpOfLevel(l,m){m=m||xpMap();const t=todayIso();let total=0;
-  const items=S.events.map(e=>({date:e.date,c:e.c||0,v:m[e.id]||0})).concat(bonusItems());
+  const items=S.events.map(e=>({date:e.date,c:e.c||0,v:m[e.id]||0})).concat(bonusItems(),quitBonuses());
   items.filter(x=>x.date<=t&&levelOf(x.date)===l).sort((a,b)=>a.date===b.date?a.c-b.c:(a.date<b.date?-1:1)).forEach(x=>{total=Math.max(0,total+x.v);});
   return total;}
 function questCounts(level){const t=todayIso();const evs=S.events.filter(e=>e.date<=t&&(level==null||levelOf(e.date)===level));
@@ -1030,7 +1030,51 @@ function reminderItems(){
   S.notes.forEach(n=>{if(n.remind&&n.remind.date)add('n-'+n.id,n.remind.date,n.remind.time||r.morning,'Заметка',n.title||firstLine(n.text)||'Напоминание');});
   return items.sort((a,b)=>a.at-b.at).slice(0,300);}
 function syncReminders(){if(!N||!N.setReminders)return;
-  const items=(mode==='demo'||!S.profile)?[]:reminderItems();try{N.setReminders(JSON.stringify({items}));}catch(e){}}
+  const items=(mode==='demo'||!S.profile)?[]:reminderItems().concat(schItems()).sort((a,b)=>a.at-b.at).slice(0,300);try{N.setReminders(JSON.stringify({items}));}catch(e){}}
+
+/* ---------- quitting a bad habit: +1 XP a day, a slip keeps a quarter, 100 days in a row wins ---------- */
+function quitState(q){let xp=0,run=0,won=false;const items=[];
+  Object.keys(q.log||{}).sort().forEach(d=>{if(won)return;let v;
+    if(q.log[d]==='ok'){v=1;run++;won=run>=100;}else{v=Math.floor(xp/4)-xp;run=0;}
+    xp+=v;items.push({id:'qt-'+q.id+'-'+d,date:d,v,c:9e15});});
+  return{xp,run,won,items};}
+const quitBonuses=()=>(S.quits||[]).flatMap(q=>quitState(q).items);
+function quitBox(){const t=todayIso(),y=iso(addDays(today(),-1)),won=[];
+  const rows=(S.quits||[]).map(q=>{const st=quitState(q),log=q.log||{},id=' data-id="'+q.id+'"';if(st.won){won.push(esc(q.title));return'';}
+    return'<li style="margin:12px 0"><b>'+esc(q.title)+'</b> · '+st.run+' из 100 · '+st.xp+' XP<div class="chips">'+
+      (log[t]?'<span class="muted">'+(log[t]==='ok'?'Сегодня засчитано':'Счёт начат заново')+'</span>':'<button class="btn-mini" data-act="qt-ok" data-d="'+t+'"'+id+'>СДЕРЖАЛСЯ +1</button>')+
+      (!log[y]&&q.created<=y&&!log[t]?'<button class="btn-mini" data-act="qt-ok" data-d="'+y+'"'+id+'>ЗА ВЧЕРА +1</button>':'')+
+      (log[t]!=='fail'?'<button class="btn-mini" data-act="qt-fail"'+id+'>СОРВАЛСЯ</button>':'')+
+      '<button class="btn-text" data-act="qt-del"'+id+'>удалить</button></div></li>';}).join('');
+  return'<section class="box"><h2>ВРЕДНЫЕ ПРИВЫЧКИ</h2>'+(rows?'<ul style="list-style:none;padding:0;margin:0">'+rows+'</ul>':'')+
+    (won.length?'<p>Побеждённые: '+won.join(', ')+'</p>':'')+
+    '<form data-form="quit" style="display:flex;gap:8px"><input class="field" id="qTitle" maxlength="40" placeholder="Без сигарет" aria-label="Вредная привычка"><button class="btn" type="submit">+</button></form></section>';}
+
+/* ---------- schedule ---------- */
+let SD=0;
+const wdNow=()=>(today().getDay()+6)%7+1;
+const sumOn=()=>!(S.settings&&S.settings.summary===false);
+const dayBlocks=d=>(S.schedule||[]).filter(b=>b.days.includes(d)).sort((a,b)=>a.start.localeCompare(b.start));
+function scheduleBox(){const d=SD||wdNow(),n=new Date(),now=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');
+  const rows=dayBlocks(d).map(b=>{const on=d===wdNow()&&b.start<=now&&(now<b.end||b.end<=b.start);
+    return'<tr'+(on?' style="background:rgba(255,255,255,.1);font-weight:700"':'')+'><td style="white-space:nowrap;padding:6px 10px 6px 0;vertical-align:top">'+esc(b.start)+'–'+esc(b.end)+'</td><td><button class="habit-title" data-act="sch-edit" data-id="'+b.id+'">'+esc(b.title)+(b.remind?' 🔔':'')+'</button></td></tr>';}).join('');
+  return'<section class="box"><h2>РАСПИСАНИЕ</h2><div class="chips">'+WD.map((w,i)=>'<button class="chipbtn" data-act="sch-day" data-v="'+(i+1)+'" aria-pressed="'+(d===i+1)+'"'+(d===i+1?' style="outline:2px solid currentColor"':'')+'>'+w+'</button>').join('')+'</div>'+
+    (rows?'<table style="width:100%;border-collapse:collapse"><tbody>'+rows+'</tbody></table>':'<p class="muted">На этот день пусто. Добавь первый блок: например, учёба с 16:30 до 18:00.</p>')+
+    '<button class="btn ghost wide" data-act="sch-new">+ БЛОК</button><button class="btn-text" data-act="sch-sum">УТРЕННЯЯ СВОДКА: '+(sumOn()?'ВКЛЮЧЕНА':'ВЫКЛЮЧЕНА')+'</button></section>';}
+function schModal(id){const b=(S.schedule||[]).find(x=>x.id===id),days=b?b.days:[SD||wdNow()];
+  openModal('<h3>'+(b?'БЛОК РАСПИСАНИЯ':'НОВЫЙ БЛОК')+'</h3><form data-form="sch" data-id="'+(b?b.id:'')+'" style="display:flex;flex-direction:column;gap:14px">'+
+    '<label class="lbl">ЧТО<input class="field" id="sTitle" maxlength="50" value="'+esc(b?b.title:'')+'"></label>'+
+    '<label class="lbl">НАЧАЛО<input class="field" type="time" id="sStart" value="'+(b?b.start:'')+'"></label>'+
+    '<label class="lbl">КОНЕЦ<input class="field" type="time" id="sEnd" value="'+(b?b.end:'')+'"></label>'+
+    '<div class="lbl">ДНИ<div class="daypick">'+WD.map((w,i)=>'<label><input type="checkbox" name="sday" value="'+(i+1)+'"'+(days.includes(i+1)?' checked':'')+'><span>'+w+'</span></label>').join('')+'</div></div>'+
+    '<label><input type="checkbox" id="sRem"'+(b&&b.remind?' checked':'')+'> Напомнить за 5 минут</label><p class="err" id="sErr" hidden></p>'+
+    '<div class="row"><button class="btn" type="submit">СОХРАНИТЬ</button><button class="btn ghost" type="button" data-act="close">ОТМЕНА</button></div>'+
+    (b?'<button class="btn-text" type="button" data-act="sch-del" data-id="'+b.id+'" style="color:var(--coral)">УДАЛИТЬ БЛОК</button>':'')+'</form>');}
+function schItems(){const out=[],r=remSettings(),now=Date.now();
+  for(let i=0;i<21;i++){const day=addDays(today(),i),ds=iso(day),list=dayBlocks((day.getDay()+6)%7+1);if(!list.length)continue;
+    if(sumOn())out.push({at:atOf(ds,r.morning),title:'Расписание на сегодня',text:list.map(b=>b.start+' '+b.title).join('\n')});
+    list.filter(b=>b.remind).forEach(b=>out.push({at:atOf(ds,b.start)-300000,title:'Скоро по расписанию',text:b.start+' '+b.title}));}
+  return out.filter(x=>x.at>now);}
 
 /* ---------- views ---------- */
 function render(){
@@ -1098,7 +1142,7 @@ function viewHero(){
     (active.length?'<ul class="qlist">'+active.map(questItem).join('')+'</ul>':'<p class="muted">Нет активных заданий. Запиши желание и срок, когда хочешь его исполнить.</p>')+
     '<button class="btn ghost wide" data-act="add-quest">+ НОВОЕ ЗАДАНИЕ</button>'+
     (done.length?'<details><summary>ВЫПОЛНЕНО ('+done.length+')</summary><ul class="qlist" style="margin-top:10px">'+done.map(questItem).join('')+'</ul></details>':'')+
-  '</section>'+habitsBox()+
+  '</section>'+scheduleBox()+habitsBox()+quitBox()+
   '<a class="box mainq" href="#dream"><span class="eyebrow">ГЛАВНЫЙ КВЕСТ ►</span>'+
     (dr?'<span class="title">'+esc(dr.title)+'</span>'+(dr.sphere?'<span>'+sphChip(dr.sphere)+'</span>':'')+(dr.achieved?'<span class="muted">Мечта сбылась '+esc(fmtDate(dr.achieved))+'</span>':'<div class="pbar xp"><i style="width:'+(dTot?dDone/dTot*100:0)+'%"></i></div><span class="muted">Шагов пройдено: '+dDone+' из '+dTot+'</span>'):'<span class="muted">Мечта ещё не записана. Запиши её и разбей на шаги.</span>')+
   '</a>'+
@@ -1489,6 +1533,17 @@ document.addEventListener('click',e=>{
   if(a==='note-del'){confirmModal('Заметка удалится без возможности вернуть.','УДАЛИТЬ','do-note-del');document.querySelector('[data-act="do-note-del"]').dataset.id=id;return;}
   if(a==='do-note-del'){S.notes=S.notes.filter(n=>n.id!==id);saveCore();closeModal();render();toast('ЗАМЕТКА УДАЛЕНА');return;}
   if(a==='habit'){toggleHabit(id,el.dataset.d);return;}
+  if(a.startsWith('qt-')){const q=S.quits.find(x=>x.id===id);if(!q)return;
+    const done=m=>{saveCore();closeModal();lastRankShown=null;rankCheck(true);render();toast(m);};
+    if(a==='qt-ok'){q.log[el.dataset.d]='ok';done(quitState(q).won?'100 ДНЕЙ! ПРИВЫЧКА ПОБЕЖДЕНА':'+1 XP');return;}
+    if(a==='qt-fail'||a==='qt-del'){confirmModal(a==='qt-fail'?'Счёт дней начнётся заново, от накопленного XP этой привычки останется четверть.':'Привычка и её XP удалятся.',a==='qt-fail'?'СОРВАЛСЯ':'УДАЛИТЬ',a+'-do');document.querySelector('[data-act="'+a+'-do"]').dataset.id=id;return;}
+    if(a==='qt-fail-do'){q.log[todayIso()]='fail';done('СЧЁТ НАЧАТ ЗАНОВО');return;}
+    if(a==='qt-del-do'){S.quits=S.quits.filter(x=>x!==q);done('УДАЛЕНО');return;}}
+  if(a==='sch-day'){SD=+el.dataset.v;render();return;}
+  if(a==='sch-new'){schModal(null);return;}
+  if(a==='sch-edit'){schModal(id);return;}
+  if(a==='sch-del'){S.schedule=S.schedule.filter(b=>b.id!==id);saveCore();closeModal();render();toast('БЛОК УДАЛЁН');return;}
+  if(a==='sch-sum'){S.settings=Object.assign({},S.settings,{summary:!sumOn()});saveCore();render();return;}
   if(a==='habit-new'){habitModal(null);return;}
   if(a==='habit-edit'){habitModal(id);return;}
   if(a==='hdays'){const f=el.closest('form'),v=el.dataset.v.split(',');f.querySelectorAll('input[name="hday"]').forEach(c=>{c.checked=v.includes(c.value);});return;}
@@ -1592,6 +1647,11 @@ document.addEventListener('submit',e=>{
     if(n)Object.assign(n,{title,text,items,pinned,remind,updated:Date.now()});else{n={id:uid(),title,text,items,pinned,remind,created:Date.now(),updated:Date.now()};S.notes.push(n);}
     if(!remind)delete n.remind;saveCore();closeModal();LF.mode='notes';render();toast('ЗАМЕТКА СОХРАНЕНА');
     if(remind&&N&&N.requestNotifications){try{N.requestNotifications();}catch(x){}}return;}
+  if(k==='quit'){const title=f.querySelector('#qTitle').value.trim();if(!title)return;S.quits.push({id:uid(),title,created:todayIso(),log:{}});saveCore();render();return;}
+  if(k==='sch'){const v=i=>f.querySelector(i).value.trim(),title=v('#sTitle'),start=v('#sStart'),end=v('#sEnd'),days=[...f.querySelectorAll('input[name="sday"]:checked')].map(c=>Number(c.value));
+    if(!title||!start||!end||!days.length){showErr('sErr','Заполни название, начало, конец и выбери дни.');return;}
+    let b=S.schedule.find(x=>x.id===f.dataset.id);if(!b){b={id:uid()};S.schedule.push(b);}
+    Object.assign(b,{title,start,end,days,remind:f.querySelector('#sRem').checked});saveCore();closeModal();render();toast('РАСПИСАНИЕ СОХРАНЕНО');return;}
   if(k==='habit'){const title=f.querySelector('#hTitle').value.trim(),days=[...f.querySelectorAll('input[name="hday"]:checked')].map(c=>Number(c.value)).sort();
     if(!title){showErr('hErr','Напиши, что делать.');return;}if(!days.length){showErr('hErr','Выбери хотя бы один день.');return;}
     let h=f.dataset.id?S.habits.find(x=>x.id===f.dataset.id):null;
